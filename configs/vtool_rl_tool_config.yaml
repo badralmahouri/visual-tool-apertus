@@ -1,0 +1,106 @@
+# Tool suite for the visual-tool MCQA RL experiment: ZoomIn + LineDrawing +
+# Rotate/Flip + display_answers. Kept separate from cof_rl_tool_config.yaml
+# (the legacy 2-tool Chain-of-Focus config) so the working CoF run is untouched.
+# Tool-output images are capped at `max_patches` to stay cheap in the 8k budget.
+tools:
+  - class_name: "tools.image_zoom_in_emu_tool.ImageZoomInEmuTool"
+    config:
+      type: native
+      vq_model_path: /capstor/store/cscs/swissai/infra01/MLLM/tokenizer/Emu3.5-VisionTokenizer
+      vq_device: cuda:0
+      min_dimension: 16
+      max_patches: 512
+    tool_schema:
+      type: function
+      function:
+        name: image_zoom_in_tool
+        description: "Crops a region from the original input image and returns it as a new image for closer inspection. Use to examine small or distant details."
+        parameters:
+          type: object
+          properties:
+            bbox_2d:
+              type: array
+              items:
+                type: number
+              minItems: 4
+              maxItems: 4
+              description: "Crop region in absolute pixels of the displayed image as [x1, y1, x2, y2]: top-left and bottom-right corners. Origin (0,0) is top-left; x grows right, y grows down."
+          required:
+            - bbox_2d
+  - class_name: "tools.line_drawing_emu_tool.LineDrawingEmuTool"
+    config:
+      type: native
+      vq_model_path: /capstor/store/cscs/swissai/infra01/MLLM/tokenizer/Emu3.5-VisionTokenizer
+      vq_device: cuda:0
+      default_color: red
+      default_width: 4
+      max_points: 64
+      max_patches: 1024
+    tool_schema:
+      type: function
+      function:
+        name: line_drawing_tool
+        description: "Draw one or more line segments on the image to mark geometry, align chart values, connect points, or highlight spatial relations. Returns the annotated image."
+        parameters:
+          type: object
+          properties:
+            points:
+              type: array
+              items:
+                type: array
+                items:
+                  type: number
+              description: "List of points [[x1, y1], [x2, y2], ...]. Consecutive points are connected by line segments."
+            color:
+              type: string
+              description: "Optional line color, default red."
+            width:
+              type: number
+              description: "Optional line width in pixels, default 4."
+          required:
+            - points
+  - class_name: "tools.rotate_flip_emu_tool.RotateFlipEmuTool"
+    config:
+      type: native
+      vq_model_path: /capstor/store/cscs/swissai/infra01/MLLM/tokenizer/Emu3.5-VisionTokenizer
+      vq_device: cuda:0
+      max_operations: 4
+      max_patches: 1024
+    tool_schema:
+      type: function
+      function:
+        name: rotate_flip_tool
+        description: "Rotate and/or flip the image to make tilted, sideways, upside-down, or mirrored content easier to inspect. Returns the transformed image."
+        parameters:
+          type: object
+          properties:
+            operation:
+              type: string
+              enum: [rotate_30, rotate_45, rotate_60, rotate_90, rotate_120, rotate_135, rotate_150, rotate_180, rotate_210, rotate_225, rotate_240, rotate_270, rotate_300, rotate_315, rotate_330, flip_horizontal, flip_vertical, transpose, transverse]
+              description: "Single transform to apply."
+            operations:
+              type: array
+              items:
+                type: string
+                enum: [rotate_30, rotate_45, rotate_60, rotate_90, rotate_120, rotate_135, rotate_150, rotate_180, rotate_210, rotate_225, rotate_240, rotate_270, rotate_300, rotate_315, rotate_330, flip_horizontal, flip_vertical, transpose, transverse]
+              description: "Optional list of transforms to apply in order. Use this when both rotation and mirroring are needed."
+          required:
+            - operation
+  - class_name: "tools.display_answers_tool.DisplayAnswersTool"
+    config:
+      type: native
+    tool_schema:
+      type: function
+      function:
+        name: display_answers
+        description: "Display the answers to the user."
+        parameters:
+          type: object
+          properties:
+            answers:
+              type: array
+              items:
+                type: string
+              description: "The final answers."
+          required:
+            - answers

@@ -1,0 +1,64 @@
+# Cold-start SFT for the visual-tool RL student — APERTUS-1.5 base (rich variant).
+# Namespaced copy of coldstart_sft.yaml for the Apertus-1.5 portability appendix.
+# Only the base checkpoint, data dir, and output names change; hyperparameters are
+# identical (lr 1.1e-4 SETTLED on 8B; 4 epochs; save each epoch -> steps 22/44/66/88).
+# Launched via `-m data_prep.train_coldstart_sft` (freezes image-token embedding rows
+# 131272-262343 — the SAME visual band in 1.5; 1.5's audio tokens 262344+ sit after it).
+defaults:
+  - sft_trainer_engine
+  - _self_
+
+hydra:
+  searchpath:
+    - pkg://verl.trainer.config
+
+data:
+  train_files:
+    - /users/${oc.env:USER}/capscratch/verl-vtool-rl/data_prep/coldstart_rich_apertus1p5/train.parquet
+  val_files:
+    - /users/${oc.env:USER}/capscratch/verl-vtool-rl/data_prep/coldstart_rich_apertus1p5/val.parquet
+  train_batch_size: 64          # ReVPT Table 5 global batch
+  micro_batch_size_per_gpu: 1   # per-GPU footprint; global 64 reached via grad-accum (=16 on 4 GPUs)
+  max_length: 8192              # Apertus hard 8k context
+  truncation: right
+  pad_mode: no_padding
+  text_key: text
+  custom_cls:
+    path: /users/${oc.env:USER}/capscratch/verl-vtool-rl/data_prep/cof_sft_dataset.py
+    name: CoFSFTDataset
+
+model:
+  path: /capstor/store/cscs/swissai/infra01/reasoning/models/Apertus-1p5-8B-sft-capfilter-linear-it8816
+  trust_remote_code: true
+  use_remove_padding: true
+  enable_gradient_checkpointing: true
+
+optim:
+  lr: 1.1e-4                    # SETTLED on 8B (lr 1e-5 mode-collapsed). Tuned on 8B — validate on 1.5 by
+                                # generation (Stage-3 probe), NOT val-loss (collapse is silent in loss).
+  lr_warmup_steps_ratio: 0.1    # ReVPT Table 5
+  weight_decay: 0.0             # ReVPT SFT uses 0
+  clip_grad: 1.0
+  lr_scheduler_type: cosine
+  min_lr_ratio: 0.1
+
+engine:
+  strategy: fsdp2
+  ulysses_sequence_parallel_size: 1
+  dtype: bfloat16               # bf16 mixed-precision compute
+
+checkpoint:
+  save_contents: ["model", "optimizer", "extra", "hf_model"]   # hf_model -> HF ckpt for probe + eval
+  load_contents: ["model", "optimizer", "extra"]
+
+trainer:
+  total_epochs: 4               # per-epoch ckpts -> probe each, pick tool-emitting epoch
+  resume_mode: disable          # fresh run
+  project_name: apertus-coldstart-sft
+  experiment_name: apertus1p5-coldstart-sft-rich-bs64-lr1.1e-4
+  default_local_dir: /capstor/scratch/cscs/${oc.env:USER}/verl-vtool-rl/checkpoints/apertus1p5-coldstart-sft-rich
+  logger: [console, wandb]
+  save_freq: after_each_epoch   # ckpt at each epoch (steps 22/44/66/88) -> select winner by the format probe
+  max_ckpt_to_keep: 4           # keep all 4 epoch checkpoints for probing/selection
+  test_freq: 5                  # val-loss curve (~22 steps/epoch at batch 64)
+  rollout_data_dir: /capstor/scratch/cscs/badralmahouri/verl-vtool-rl/slurm/rollout_logs_apertus1p5

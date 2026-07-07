@@ -1,0 +1,24 @@
+# Tool config for the "Vanilla GRPO" (text-only) baseline = ReVPT's "Text-based RL".
+# Removes the 3 visual tools (zoom / line / rotate); keeps ONLY display_answers as the
+# answer mechanism (analogous to ReVPT's <answer> tag). The dataset/reward are reused
+# unchanged: the parquet's baked-in "call display_answers" instruction is still satisfiable,
+# the reward reads display_answers, and no re-parse is needed. Start ckpt = BASE.
+tools:
+  - class_name: "tools.display_answers_tool.DisplayAnswersTool"
+    config:
+      type: native
+    tool_schema:
+      type: function
+      function:
+        name: display_answers
+        description: "Display the answers to the user."
+        parameters:
+          type: object
+          properties:
+            answers:
+              type: array
+              items:
+                type: string
+              description: "The final answers."
+          required:
+            - answers

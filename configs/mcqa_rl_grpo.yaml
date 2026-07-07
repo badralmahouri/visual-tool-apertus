@@ -1,0 +1,115 @@
+hydra:
+  searchpath:
+    - pkg://verl.trainer.config
+
+defaults:
+  - ppo_trainer
+  - _self_
+
+data:
+  train_files: /capstor/scratch/cscs/badralmahouri/verl-vtool-rl/data_prep/mcqa_rl/train.parquet
+  val_files: /capstor/scratch/cscs/badralmahouri/verl-vtool-rl/data_prep/mcqa_rl/val.parquet
+  prompt_key: prompt
+  # Apertus has a hard 8192-token context. The async SGLang server DERIVES
+  # max_model_len = prompt_length + response_length (async_sglang_server.py:83), so the
+  # budget that matters is 2800 + 4096 = 6896 < 8192 -> SGLang never gets a full-context
+  # request. Injected tool images (IBQ token strings) count against max_response_length
+  # (apertus_rl_dataset.py), so 4096 holds the rich worst case: 3 turns + 2 tool crops.
+  max_prompt_length: 2800
+  max_response_length: 4096
+  train_batch_size: 64
+  return_raw_chat: true
+  return_multi_modal_inputs: false
+  apply_chat_template_kwargs:
+    enable_thinking: true
+  filter_overlong_prompts: true
+  truncation: error
+  custom_cls:
+    path: /capstor/scratch/cscs/badralmahouri/verl-vtool-rl/data_prep/apertus_rl_dataset.py
+    name: ApertusRLHFDataset
+
+actor_rollout_ref:
+  hybrid_engine: true
+  model:
+    path: /capstor/store/cscs/swissai/infra01/MLLM/ablations/apertus-8b-img-SFT-32nodes-gbs512-mbs1-steps8030-img-text-seqlen8192-s2onlytxtloss/HF
+    trust_remote_code: true
+    enable_gradient_checkpointing: true
+  actor:
+    optim:
+      lr: 1e-6
+    use_kl_loss: true
+    kl_loss_coef: 0.001
+    kl_loss_type: low_var_kl
+    entropy_coeff: 0
+    clip_ratio: 0.2
+    ppo_mini_batch_size: 64
+    ppo_micro_batch_size_per_gpu: 1
+    fsdp_config:
+      # Explicit bf16 mixed-precision compute. FSDP master weights stay fp32
+      # (model_dtype default) to keep optimizer precision and protect the IBQ
+      # image-token embedding rows from drift.
+      dtype: bfloat16
+  rollout:
+    name: sglang
+    # The async server overrides this to prompt_length + response_length (= 6896);
+    # kept explicit for clarity. Apertus max_position_embeddings = 8192 >= 6896.
+    max_model_len: 8192
+    dtype: bfloat16
+    gpu_memory_utilization: 0.35
+    tensor_model_parallel_size: 2
+    # GRPO group size (num_generation per prompt); reduced 8 -> 6 to save compute.
+    n: 6
+    log_prob_micro_batch_size_per_gpu: 4
+    agent:
+      num_workers: 4
+      agent_loop_config_path: /capstor/scratch/cscs/badralmahouri/verl-vtool-rl/configs/apertus_agent_loop.yaml
+    multi_turn:
+      enable: true
+      format: apertus
+      # Rich cold-start trajectories contain <=3 turns / <=2 tool calls; cap matches the data
+      # so RL can reproduce the 2-tool trajectories the cold-start teaches.
+      # NOTE: this verl has no per-turn token cap -- rollout.response_length (=4096) bounds BOTH
+      # a single turn's max_new_tokens AND the accumulated response. Per-turn length is otherwise
+      # self-limited by the model emitting end-of-turn after reasoning + tool call.
+      max_assistant_turns: 3
+      max_parallel_calls: 1
+      max_tool_response_length: 2048
+      tool_response_truncate_side: middle
+      tool_config_path: /capstor/scratch/cscs/badralmahouri/verl-vtool-rl/configs/vtool_rl_tool_config.yaml
+  ref:
+    log_prob_micro_batch_size_per_gpu: 4
+    fsdp_config:
+      param_offload: true
+      dtype: bfloat16
+
+algorithm:
+  adv_estimator: grpo
+  use_kl_in_reward: false
+
+# NOTE: verl-vision computes reward INSIDE the agent loop (experimental/reward_loop),
+# which reads `custom_reward_function` at the TOP LEVEL (NOT under `reward.*`) and the
+# manager from `reward_model.reward_manager`. If custom_reward_function is missing it
+# falls back to default_compute_score (data_source-keyed) -> NotImplementedError for
+# data_source='vtool_rl'. So these MUST be top-level, not nested under `reward:`.
+custom_reward_function:
+  # ReVPT +1 / -1 (rule-based MCQ-letter verifier; reads display_answers, returns a bare float).
+  path: /capstor/scratch/cscs/badralmahouri/verl-vtool-rl/rewards/cof_rl_reward.py
+  name: compute_score
+
+reward_model:
+  reward_manager: naive
+
+trainer:
+  project_name: mcqa_rl_apertus
+  experiment_name: apertus8b_grpo_mcqa_rl
+  total_epochs: 5
+  n_gpus_per_node: 4
+  nnodes: 1
+  # -1 = no checkpoint saving. FSDP checkpoint save spikes host RAM -> Ray OOM
+  # (reference_verl_dataset_reward_gotchas). Enable (>0) only with the OOM mitigation
+  # in place for the real run; the smoke runs with -1.
+  save_freq: -1
+  test_freq: 50
+  critic_warmup: 0
+  logger: ["console", "wandb"]
+  rollout_data_dir: /capstor/scratch/cscs/badralmahouri/verl-vtool-rl/slurm/mcqa_rollout_logs

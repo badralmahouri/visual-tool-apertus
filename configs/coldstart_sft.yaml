@@ -1,0 +1,64 @@
+# Cold-start SFT for the visual-tool RL student (Apertus-8B, rich variant).
+# Cloned from cof_sft.yaml; hyperparameters are ReVPT-faithful (arXiv:2509.01656, Table 5),
+# diverging only where Apertus forces it (max_length 8192 vs ReVPT 16384 — hard 8k context).
+# Launched via `-m data_prep.train_coldstart_sft` (NOT verl.trainer.sft_trainer): that wrapper
+# additionally freezes the image-token embedding rows 131272-262343 (input-side perception guard;
+# the output-side IBQ loss-mask is handled by CoFSFTDataset).
+defaults:
+  - sft_trainer_engine
+  - _self_
+
+hydra:
+  searchpath:
+    - pkg://verl.trainer.config
+
+data:
+  train_files:
+    - /users/${oc.env:USER}/capscratch/verl-vtool-rl/data_prep/coldstart_rich/train.parquet
+  val_files:
+    - /users/${oc.env:USER}/capscratch/verl-vtool-rl/data_prep/coldstart_rich/val.parquet
+  train_batch_size: 64          # ReVPT Table 5 global batch (was 32 in cof_sft.yaml)
+  micro_batch_size_per_gpu: 1   # per-GPU footprint; global 64 reached via grad-accum (=8 on 8 GPUs)
+  max_length: 8192              # Apertus hard 8k context (ReVPT used 16384)
+  truncation: right
+  pad_mode: no_padding
+  text_key: text
+  custom_cls:
+    path: /users/${oc.env:USER}/capscratch/verl-vtool-rl/data_prep/cof_sft_dataset.py
+    name: CoFSFTDataset
+
+model:
+  path: /capstor/store/cscs/swissai/infra01/MLLM/ablations/apertus-8b-img-SFT-32nodes-gbs512-mbs1-steps8030-img-text-seqlen8192-s2onlytxtloss/HF
+  trust_remote_code: true
+  use_remove_padding: true
+  enable_gradient_checkpointing: true
+
+optim:
+  lr: 1.1e-4                    # SETTLED: lr 1e-5 mode-collapsed (no tool-call emission, assistant_end-first,
+                                # same as Apertus Stage-4); 1.1e-4 is the fix. Resolves direction_locked DECIDE.
+  lr_warmup_steps_ratio: 0.1    # ReVPT Table 5
+  weight_decay: 0.0             # ReVPT SFT uses 0
+  clip_grad: 1.0
+  lr_scheduler_type: cosine
+  min_lr_ratio: 0.1
+
+engine:
+  strategy: fsdp2
+  ulysses_sequence_parallel_size: 1
+  dtype: bfloat16               # bf16 mixed-precision compute (explicit; verl default too)
+
+checkpoint:
+  save_contents: ["model", "optimizer", "extra", "hf_model"]   # hf_model -> HF ckpt for the perception gate
+  load_contents: ["model", "optimizer", "extra"]
+
+trainer:
+  total_epochs: 4               # more steps at higher LR; per-epoch ckpts -> probe each, pick best-format
+  resume_mode: disable          # fresh run — do NOT auto-resume from the collapsed lr1e-5 checkpoints
+  project_name: apertus-coldstart-sft
+  experiment_name: apertus8b-coldstart-sft-rich-bs64-lr1.1e-4
+  default_local_dir: /capstor/scratch/cscs/${oc.env:USER}/verl-vtool-rl/checkpoints/apertus8b-coldstart-sft-rich-lr1.1e-4
+  logger: [console, wandb]
+  save_freq: after_each_epoch   # ckpt at each epoch (steps 22/44/66/88) -> select winner by the format probe
+  max_ckpt_to_keep: 4           # keep all 4 epoch checkpoints for probing/selection
+  test_freq: 5                  # val-loss curve (~22 steps/epoch at batch 64)
+  rollout_data_dir: /capstor/scratch/cscs/badralmahouri/verl-vtool-rl/slurm/rollout_logs

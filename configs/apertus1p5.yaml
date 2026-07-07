@@ -1,0 +1,46 @@
+model:
+  # Apertus-1.5 8B SFT (capfilter) checkpoint — HuggingFace format. Used by
+  # prepare_coldstart_parse.py to render the cold-start data with the 1.5 chat
+  # template (md5 cc6173ab, differs from 8B). vq_model is the SAME IBQ tokenizer
+  # (visual band 131272-262343 is identical across 8B and 1.5).
+  checkpoint: /capstor/store/cscs/swissai/infra01/reasoning/models/Apertus-1p5-8B-sft-capfilter-linear-it8816
+  # Emu3.5 IBQ vision tokenizer (encodes images to discrete tokens)
+  vq_model: /capstor/store/cscs/swissai/infra01/MLLM/tokenizer/Emu3.5-VisionTokenizer
+  # Emu3.5 source (needed on PYTHONPATH for vision_tokenizer module)
+  emu3_src: /users/badralmahouri/capscratch/Emu3.5/src
+
+generation:
+  max_new_tokens: 256
+  temperature: 0.0  # greedy decoding for reproducible evaluation
+
+dataset:
+  textvqa:
+    num_samples: 200
+    seed: 42
+    split: validation
+    eval_mode: vqa
+  hrbench:
+    num_samples: 200
+    seed: 42
+    split: hrbench_4k
+    eval_mode: mcq
+  vstar:
+    num_samples: 191  # full dataset
+    seed: 42
+    split: test
+    eval_mode: mcq
+  pope:
+    num_samples: 200
+    seed: 42
+    split: test
+    eval_mode: binary
+
+  vtc_bench:
+    num_samples: 680
+    seed: 42
+    eval_mode: vtc
+    tsv_path: /capstor/scratch/cscs/badralmahouri/VTC-Bench/data/VTC-Bench.tsv
+
+tool_agent:
+  max_turns: 5
+  max_new_tokens: 256

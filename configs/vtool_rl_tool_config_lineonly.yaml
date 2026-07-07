@@ -1,0 +1,55 @@
+# Ablation tool config: LineDrawing-ONLY (+ display_answers). Restricts the RL action space to a
+# single visual tool while holding cold-start init and RL data constant = "Full ablated at RL".
+# Blocks copied verbatim from vtool_rl_tool_config.yaml (line_drawing + display_answers) so the
+# tool schemas are byte-identical to the Full run. Start ckpt = cold-start step_44.
+tools:
+  - class_name: "tools.line_drawing_emu_tool.LineDrawingEmuTool"
+    config:
+      type: native
+      vq_model_path: /capstor/store/cscs/swissai/infra01/MLLM/tokenizer/Emu3.5-VisionTokenizer
+      vq_device: cuda:0
+      default_color: red
+      default_width: 4
+      max_points: 64
+      max_patches: 1024
+    tool_schema:
+      type: function
+      function:
+        name: line_drawing_tool
+        description: "Draw one or more line segments on the image to mark geometry, align chart values, connect points, or highlight spatial relations. Returns the annotated image."
+        parameters:
+          type: object
+          properties:
+            points:
+              type: array
+              items:
+                type: array
+                items:
+                  type: number
+              description: "List of points [[x1, y1], [x2, y2], ...]. Consecutive points are connected by line segments."
+            color:
+              type: string
+              description: "Optional line color, default red."
+            width:
+              type: number
+              description: "Optional line width in pixels, default 4."
+          required:
+            - points
+  - class_name: "tools.display_answers_tool.DisplayAnswersTool"
+    config:
+      type: native
+    tool_schema:
+      type: function
+      function:
+        name: display_answers
+        description: "Display the answers to the user."
+        parameters:
+          type: object
+          properties:
+            answers:
+              type: array
+              items:
+                type: string
+              description: "The final answers."
+          required:
+            - answers
