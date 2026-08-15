@@ -1,6 +1,10 @@
 # Tool-Augmented RL for Visual Perception on Apertus
 
-Semester project. We study whether letting a vision-language model (Apertus-8B) "think with images" —
+**Status:** Supervised project (EPFL), supervisor: Prof. Martin Jaggi
+(Machine Learning and Optimization Laboratory, EPFL; Steering Committee, Swiss AI
+Initiative). Pending integration into the official swiss-ai GitHub organization.
+
+We study whether letting a vision-language model (Apertus-8B) "think with images" —
 calling visual tools mid-reasoning and learning when to call them with reinforcement learning —
 improves fine-grained visual perception (counting, spatial relations, small or distant detail).
 
